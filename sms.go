@@ -277,13 +277,6 @@ func CheckStatus(token, reference string) (*CheckStatusResult, int, error) {
 		return nil, 0, fmt.Errorf("failed to parse response: %w", err)
 	}
 
-	statusMap := map[int]int{
-		37: 0,
-		20: 2,
-		21: 3,
-		40: 1,
-	}
-
 	if len(data.Result) == 0 {
 		return &CheckStatusResult{
 			Success:    true,
@@ -295,18 +288,13 @@ func CheckStatus(token, reference string) (*CheckStatusResult, int, error) {
 
 	tx := data.Result[0]
 	statusCode := asIntPointer(tx["status"])
-
-	var mapped *int
-	if statusCode != nil {
-		if m, ok := statusMap[*statusCode]; ok {
-			mapped = &m
-		}
-	}
+	statusDescription := asStringDefault(tx["statusdescription"], "Unknown")
+	mapped := mapTransactionStatus(statusCode, statusDescription)
 
 	return &CheckStatusResult{
 		Success:      true,
 		StatusCode:   mapped,
-		Status:       asStringDefault(tx["statusdescription"], "Unknown"),
+		Status:       statusDescription,
 		Timestamp:    asStringPointer(tx["created"]),
 		Operator:     asStringPointer(tx["operatorname"]),
 		Country:      asStringPointer(tx["countryname"]),
@@ -315,6 +303,40 @@ func CheckStatus(token, reference string) (*CheckStatusResult, int, error) {
 		Currency:     asStringPointer(tx["currency"]),
 		DeliveryTime: asFloat64Pointer(tx["deliverytime"]),
 	}, http.StatusOK, nil
+}
+
+var transactionStatusMap = map[int]int{
+	19: 0, // Sent
+	20: 2, // Delivered
+	21: 3, // Failed
+	22: 1, // Cancelled
+	37: 0, // Accepted
+	40: 1, // Rejected
+}
+
+func mapTransactionStatus(statusCode *int, statusDescription string) *int {
+	if statusCode != nil {
+		if m, ok := transactionStatusMap[*statusCode]; ok {
+			return &m
+		}
+	}
+
+	switch strings.ToLower(strings.TrimSpace(statusDescription)) {
+	case "sent", "accepted":
+		m := 0
+		return &m
+	case "rejected", "cancelled", "canceled":
+		m := 1
+		return &m
+	case "delivered":
+		m := 2
+		return &m
+	case "failed", "undelivered", "expired":
+		m := 3
+		return &m
+	}
+
+	return nil
 }
 
 func asIntPointer(value any) *int {
